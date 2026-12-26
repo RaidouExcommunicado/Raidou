@@ -6,18 +6,22 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/TestScene.unity
+    path: Assets/_Project/Scenes/MainMenu.unity
+    guid: a2704b27fabbf7942b26125202db1b7f
+  - enabled: 1
+    path: Assets/_Project/Scenes/Level1.unity
     guid: f257beb98ef98cb49bce078cd3af9f69
   - enabled: 1
-    path: Assets/Scenes/Level2.unity
+    path: Assets/_Project/Scenes/Level2.unity
     guid: 6cd9ef1638305f644ab1b3fdfa310ff9
   - enabled: 1
-    path: Assets/Scenes/GameOverScreen.unity
+    path: Assets/_Project/Scenes/GameOverScreen.unity
     guid: dcc8581f754eccf49aeae598c47fa5a6
   - enabled: 1
-    path: Assets/Scenes/WinScreen1.unity
+    path: Assets/_Project/Scenes/WinScreen1.unity
     guid: b6f093742e1e97c468969dfe922d4301
   - enabled: 1
-    path: Assets/Scenes/Story1.unity
+    path: Assets/_Project/Scenes/Story1.unity
     guid: 64e03ee14b58adb4fb276d6b3657a32f
   m_configObjects: {}
+  m_UseUCBPForAssetBundles: 0

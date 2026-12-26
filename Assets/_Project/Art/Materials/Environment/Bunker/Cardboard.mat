@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Cardboard
+  m_Shader: {fileID: 4800000, guid: a51b6026ac1aab143b797c96fb122ce8, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _MOVESWITHOBJECT_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BrushTex:
+        m_Texture: {fileID: 2800000, guid: e06a18aa84163204e9f7f84ef15f797c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GrimeTex:
+        m_Texture: {fileID: 2800000, guid: c4c850ccc3d504441b451ef031938d2b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SlopeTex:
+        m_Texture: {fileID: 2800000, guid: dcae2b1e9a4235c4ca098d99e07d5fb6, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Blood: 0.12
+    - _BrushSize: 15
+    - _Cracks: 0
+    - _Damp: 0
+    - _Drips: 0.4
+    - _Dust: 0.8
+    - _EdgeWear: 0.6
+    - _FloorHeight: 0
+    - _Glossiness: 0.1
+    - _Grime: 0.9
+    - _GrimeSize: 9
+    - _Metallic: 0
+    - _MovesWithObject: 1
+    - _Painted: 1
+    - _Puddles: 0
+    - _Relief: 0.8
+    m_Colors:
+    - _BloodColor: {r: 0.2, g: 0.012, b: 0.01, a: 1}
+    - _Color: {r: 0.36, g: 0.27, b: 0.17, a: 1}
+    - _DustColor: {r: 0.4, g: 0.37, b: 0.31, a: 1}
+    - _GrimeColor: {r: 0.2, g: 0.17, b: 0.12, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
