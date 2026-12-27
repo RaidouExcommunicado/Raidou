@@ -26,7 +26,7 @@ namespace Raidou.Player
 
         private void Update()
         {
-            fear = Mathf.MoveTowards(fear, Creature.MeasureThreat(transform.position, audibleDistance), Time.deltaTime * 1.2f);
+            fear = Mathf.MoveTowards(fear, Threat.Measure(transform.position, audibleDistance), Time.deltaTime * 1.2f);
             source.volume = loudest * fear;
             source.pitch = Mathf.Lerp(1f, fastest, fear);
 

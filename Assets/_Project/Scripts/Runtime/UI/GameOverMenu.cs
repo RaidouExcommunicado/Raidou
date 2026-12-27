@@ -9,7 +9,7 @@ namespace Raidou.UI
     {
         public void Retry()
         {
-            SceneManager.LoadScene(SceneNames.Level1);
+            SceneManager.LoadScene(Checkpoint.SceneToRetry);
         }
 
         public void Quit()

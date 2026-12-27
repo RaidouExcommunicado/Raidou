@@ -10,6 +10,7 @@ namespace Raidou.Interaction
     {
         private const float MinNoiseImpact = 6f;
         private const float LandingDust = 0.3f;
+        private const float ThrowMemory = 2.5f;
 
         [Tooltip("How far away enemies hear a thrown object land.")]
         [SerializeField] private float noiseRadius = 80f;
@@ -18,9 +19,14 @@ namespace Raidou.Interaction
         private Collider shape;
         private Transform originalParent;
         private bool isThrown;
+        private float thrownAt = float.NegativeInfinity;
         private Vector3 thrownFrom;
 
         public float Radius { get; private set; }
+        public bool IsCarried { get; private set; }
+        /// <summary>True for a moment after the player threw it.</summary>
+        public bool WasJustThrown => Time.time < thrownAt + ThrowMemory;
+        public float Speed => body.linearVelocity.magnitude;
 
         private void Awake()
         {
@@ -32,7 +38,9 @@ namespace Raidou.Interaction
 
         public void PickUp(Transform holder, Vector3 offset)
         {
+            IsCarried = true;
             isThrown = false;
+            thrownAt = float.NegativeInfinity;
             body.isKinematic = true;
             body.interpolation = RigidbodyInterpolation.None; // Smoothing would make it trail behind the hands.
             shape.enabled = false;
@@ -43,13 +51,21 @@ namespace Raidou.Interaction
 
         public void Release(Vector3 velocity, bool thrown)
         {
+            IsCarried = false;
             transform.SetParent(originalParent);
             shape.enabled = true;
             body.isKinematic = false;
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.linearVelocity = velocity;
             isThrown = thrown;
+            thrownAt = thrown ? Time.time : float.NegativeInfinity;
             thrownFrom = transform.position;
+        }
+
+        /// <summary>Changes its flight, for example toward something that sucks it in or away from something that spits it out.</summary>
+        public void Fling(Vector3 velocity)
+        {
+            body.linearVelocity = velocity;
         }
 
         private void OnCollisionEnter(Collision collision)

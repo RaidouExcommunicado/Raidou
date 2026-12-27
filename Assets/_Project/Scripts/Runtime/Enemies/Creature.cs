@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Raidou.Core;
 using Raidou.Player;
 using Raidou.Scares;
@@ -9,13 +8,11 @@ namespace Raidou.Enemies
 {
     /// <summary>What the hunters of the lower bunker share: finding the player, moving, making sounds and catching.</summary>
     [RequireComponent(typeof(NavMeshAgent), typeof(JumpscareFace))]
-    public abstract class Creature : MonoBehaviour
+    public abstract class Creature : MonoBehaviour, IHunter
     {
         private const float MaxHeightDifference = 7f;
         private const float NavMeshSearchDistance = 14f;
         private const float MinDestinationChange = 0.5f;
-
-        private static readonly List<Creature> Active = new List<Creature>();
 
         [Header("Body")]
         [SerializeField] private CreatureRig rig;
@@ -24,9 +21,9 @@ namespace Raidou.Enemies
         [Tooltip("Layers that hide the player and stop the creature's hands.")]
         [SerializeField] private LayerMask wallMask = (1 << 6) | (1 << 7);
 
-        public static IReadOnlyList<Creature> All => Active;
         /// <summary>True while it is after the player.</summary>
         public abstract bool IsHunting { get; }
+        public Vector3 Position => transform.position;
 
         protected CreatureRig Rig => rig;
         protected AudioSource Voice => voice;
@@ -35,19 +32,6 @@ namespace Raidou.Enemies
         protected PlayerController Player { get; private set; }
         protected Vector3 PlayerPosition => Player.transform.position;
         protected float DistanceToPlayer => FlatDistance(transform.position, PlayerPosition);
-
-        /// <summary>How much danger the creatures are to someone standing here, from 0 to 1. Hunting ones count double.</summary>
-        public static float MeasureThreat(Vector3 position, float distance)
-        {
-            float highest = 0f;
-            foreach (Creature creature in Active)
-            {
-                float closeness = 1f - Vector3.Distance(creature.transform.position, position) / distance;
-                highest = Mathf.Max(highest, creature.IsHunting ? closeness * 1.5f : closeness * 0.7f);
-            }
-
-            return Mathf.Clamp01(highest);
-        }
 
         protected virtual void Awake()
         {
@@ -61,12 +45,12 @@ namespace Raidou.Enemies
 
         protected virtual void OnEnable()
         {
-            Active.Add(this);
+            Threat.Add(this);
         }
 
         protected virtual void OnDisable()
         {
-            Active.Remove(this);
+            Threat.Remove(this);
         }
 
         protected static float FlatDistance(Vector3 a, Vector3 b)

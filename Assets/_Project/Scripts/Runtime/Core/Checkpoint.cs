@@ -1,3 +1,4 @@
+using Raidou.Companions;
 using Raidou.Items;
 using UnityEngine;
 using UnityEngine.Events;
@@ -19,6 +20,9 @@ namespace Raidou.Core
         [Tooltip("Runs when the level starts from this checkpoint, for example to put a chase back in progress.")]
         [SerializeField] private UnityEvent onRestored;
 
+        /// <summary>The level to load when the player tries again.</summary>
+        public static string SceneToRetry => savedScene ?? SceneNames.Level1;
+
         private bool IsSaved => savedScene == gameObject.scene.name && savedOrder == order;
 
         /// <summary>Forgets all progress, for a new game.</summary>
@@ -28,6 +32,7 @@ namespace Raidou.Core
             savedScene = null;
             savedOrder = None;
             Inventory.ClearSaved();
+            CompanionBond.Clear();
         }
 
         private void Awake()

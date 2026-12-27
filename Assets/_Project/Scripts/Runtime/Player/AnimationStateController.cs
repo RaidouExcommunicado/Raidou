@@ -8,23 +8,21 @@ namespace Raidou.Player
     {
         private const float DampTime = 0.08f;
         private const float ArmBlendSpeed = 8f;
-        private const float MinBackwardSpeed = 0.5f;
         private const int FlashlightLayer = 1;
         private const int CarryLayer = 2;
-
-        // The values must match the "pose" conditions in Player.controller.
-        private enum Pose { Move, Crouch, Slide, Air, Climb, Hang, Push, Pull }
 
         private static readonly int PoseId = Animator.StringToHash("pose");
         private static readonly int SpeedId = Animator.StringToHash("speed");
         private static readonly int MoveRateId = Animator.StringToHash("moveRate");
-        private static readonly int StrideId = Animator.StringToHash("stride");
+        private static readonly int LegsId = Animator.StringToHash("legs");
         private static readonly int UseId = Animator.StringToHash("use");
 
         private Animator animator;
         private PlayerController player;
         private PlayerClimbing climbing;
+        private PlayerSwinging swinging;
         private PlayerHands hands;
+        private PlayerTeamwork teamwork;
         private Flashlight flashlight;
 
         private void Awake()
@@ -32,7 +30,9 @@ namespace Raidou.Player
             animator = GetComponent<Animator>();
             player = GetComponentInParent<PlayerController>();
             climbing = GetComponentInParent<PlayerClimbing>();
+            swinging = GetComponentInParent<PlayerSwinging>();
             hands = GetComponentInParent<PlayerHands>();
+            teamwork = GetComponentInParent<PlayerTeamwork>();
             flashlight = GetComponentInParent<Flashlight>();
         }
 
@@ -50,13 +50,10 @@ namespace Raidou.Player
         {
             animator.SetInteger(PoseId, (int)CurrentPose());
             animator.SetFloat(SpeedId, player.Speed, DampTime, Time.deltaTime);
-            animator.SetFloat(MoveRateId, hands.IsDragging ? Mathf.Abs(DragRate()) : climbing.MoveRate);
+            animator.SetFloat(MoveRateId, MoveRate());
+            animator.SetFloat(LegsId, swinging.Legs);
 
-            // Walk the steps backward when backing away from where the flashlight points.
-            bool isBackingAway = Vector3.Dot(player.Velocity, player.transform.forward) < -MinBackwardSpeed;
-            animator.SetFloat(StrideId, isBackingAway ? -1f : 1f);
-
-            BlendArms(FlashlightLayer, flashlight.IsShining);
+            BlendArms(FlashlightLayer, flashlight.IsInHand);
             BlendArms(CarryLayer, hands.IsCarrying);
         }
 
@@ -66,29 +63,54 @@ namespace Raidou.Player
             animator.SetLayerWeight(layer, weight);
         }
 
-        private Pose CurrentPose()
+        private float MoveRate()
         {
+            if (hands.IsDragging)
+            {
+                return Mathf.Abs(DragRate());
+            }
+
+            return swinging.IsClimbing || teamwork.IsBusy ? 1f : climbing.MoveRate;
+        }
+
+        private BodyPose CurrentPose()
+        {
+            if (player.IsDown)
+            {
+                return BodyPose.Down;
+            }
+
+            if (teamwork.IsBusy)
+            {
+                return teamwork.Pose;
+            }
+
+            if (swinging.IsActive)
+            {
+                return swinging.IsClimbing ? BodyPose.Climb : BodyPose.Swing;
+            }
+
             if (climbing.IsActive)
             {
-                return climbing.IsHanging ? Pose.Hang : Pose.Climb;
+                return climbing.IsHanging ? BodyPose.Hang : BodyPose.Climb;
             }
 
             if (hands.IsDragging)
             {
-                return DragRate() < 0f ? Pose.Pull : Pose.Push;
+                return DragRate() < 0f ? BodyPose.Pull : BodyPose.Push;
             }
 
             if (!player.IsGrounded)
             {
-                return Pose.Air;
+                return BodyPose.Air;
             }
 
             if (player.IsSliding)
             {
-                return Pose.Slide;
+                return BodyPose.Slide;
             }
 
-            return player.IsCrouching ? Pose.Crouch : Pose.Move;
+            return player.IsCrouching ? BodyPose.Crouch : BodyPose.Move;
         }
 
         /// <summary>Speed along the direction the player faces: negative while pulling.</summary>

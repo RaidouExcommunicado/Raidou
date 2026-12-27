@@ -1,3 +1,4 @@
+using Raidou.Core;
 using UnityEngine;
 
 namespace Raidou.Interaction
@@ -9,6 +10,9 @@ namespace Raidou.Interaction
         [SerializeField] private Vector3 pivot = new Vector3(0f, 0f, 0.07f);
         [SerializeField] private float pulledAngle = 90f;
         [SerializeField] private float pullTime = 0.25f;
+        [SerializeField] private AudioClip sound;
+        [Tooltip("When it does not move because something holds it.")]
+        [SerializeField] private AudioClip stuckSound;
 
         private Vector3 startPosition;
         private Quaternion startRotation;
@@ -17,6 +21,7 @@ namespace Raidou.Interaction
         private float travel;
 
         public bool IsPulled { get; private set; }
+        public bool CanBePulled { get; set; } = true;
 
         private void Awake()
         {
@@ -41,7 +46,20 @@ namespace Raidou.Interaction
 
         public void Pull()
         {
+            if (!CanBePulled)
+            {
+                Sound.Play(stuckSound, transform.position);
+                return;
+            }
+
             IsPulled = !IsPulled;
+            Sound.Play(sound, transform.position);
+        }
+
+        /// <summary>Flips up again without the player.</summary>
+        public void SpringBack()
+        {
+            IsPulled = false;
         }
     }
 }

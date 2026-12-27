@@ -10,7 +10,7 @@ namespace Raidou.Player
         private const float MinLookInput = 0.3f;
 
         public Vector2 Move { get; private set; }
-        /// <summary>Where the arrow keys or the right stick point the flashlight, separately from where the player walks.</summary>
+        /// <summary>Where the arrow keys or the right stick aim, separately from where the player walks.</summary>
         public Vector2 Look { get; private set; }
         public bool IsLooking => Look.magnitude > MinLookInput;
         /// <summary>True once the mouse has moved, until the arrow keys or the right stick take over aiming.</summary>
@@ -23,6 +23,8 @@ namespace Raidou.Player
         public bool GrabHeld { get; private set; }
         public bool GrabPressed { get; private set; }
         public bool FlashlightPressed { get; private set; }
+        /// <summary>Calls the companion.</summary>
+        public bool CallPressed { get; private set; }
         /// <summary>While true the controls do nothing, for example because the bag is open.</summary>
         public bool IsPaused { get; set; }
 
@@ -53,13 +55,14 @@ namespace Raidou.Player
             GrabHeld = isGrabbing && !mustReleaseGrab;
             GrabPressed = GrabHeld && !wasGrabbing;
             FlashlightPressed = Input.GetButtonDown("Flashlight");
+            CallPressed = Input.GetButtonDown("Call");
             ReadPointer();
         }
 
         private void LetGo()
         {
             Move = Look = Vector2.zero;
-            RunHeld = SneakHeld = JumpPressed = GrabHeld = GrabPressed = FlashlightPressed = false;
+            RunHeld = SneakHeld = JumpPressed = GrabHeld = GrabPressed = FlashlightPressed = CallPressed = false;
             mustReleaseGrab = true; // A click that closes the bag must not also grab something.
         }
 

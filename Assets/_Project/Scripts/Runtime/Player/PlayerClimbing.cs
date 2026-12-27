@@ -1,3 +1,4 @@
+using Raidou.Interaction;
 using UnityEngine;
 
 namespace Raidou.Player
@@ -26,6 +27,7 @@ namespace Raidou.Player
             public Vector3 StandPoint;
             public Vector3 Normal;
             public float Height;
+            public Collider Surface;
         }
 
         [Tooltip("Surfaces that can be climbed anywhere, such as ladders and railings.")]
@@ -50,6 +52,7 @@ namespace Raidou.Player
         private PlayerHands hands;
 
         private Mode mode;
+        private Platform platform;
         private Ledge ledge;
         private Vector3 surfaceNormal;
         private Vector3 pullUpStart;
@@ -79,6 +82,7 @@ namespace Raidou.Player
                 mustReleaseGrab = false;
             }
 
+            RidePlatform();
             if (mode == Mode.PullingUp)
             {
                 PullUp();
@@ -103,6 +107,24 @@ namespace Raidou.Player
             return IsActive;
         }
 
+        /// <summary>Keeps hold of something that moves.</summary>
+        private void RidePlatform()
+        {
+            if (!IsActive || platform == null || platform.Step == Vector3.zero)
+            {
+                return;
+            }
+
+            ledge.HangPoint += platform.Step;
+            ledge.StandPoint += platform.Step;
+            ledge.Height += platform.Step.y;
+            pullUpStart += platform.Step;
+            if (controller.enabled)
+            {
+                controller.Move(platform.Step);
+            }
+        }
+
         private void TryGrab()
         {
             if (!input.GrabHeld || mustReleaseGrab || hands.IsHolding || Time.time < nextGrabTime)
@@ -124,6 +146,7 @@ namespace Raidou.Player
             else if (TryFindSurface(transform.position, transform.forward, out RaycastHit hit))
             {
                 mode = Mode.Climbing;
+                platform = hit.collider.GetComponentInParent<Platform>();
                 surfaceNormal = Flatten(hit.normal);
                 player.Face(-surfaceNormal);
 
@@ -135,6 +158,7 @@ namespace Raidou.Player
         private void StartHanging()
         {
             mode = Mode.Hanging;
+            platform = ledge.Surface.GetComponentInParent<Platform>();
             player.Face(-ledge.Normal);
         }
 
@@ -230,6 +254,7 @@ namespace Raidou.Player
         private void StartPullUp()
         {
             mode = Mode.PullingUp;
+            platform = ledge.Surface.GetComponentInParent<Platform>();
             MoveRate = 1f;
             pullUpStart = transform.position;
             pullUpProgress = 0f;
@@ -254,6 +279,16 @@ namespace Raidou.Player
                 Physics.SyncTransforms();
                 controller.enabled = true;
                 mode = Mode.None;
+                mustReleaseGrab = true;
+            }
+        }
+
+        /// <summary>Something pulled the player off. The grab key has to be let go before it works again.</summary>
+        public void LoseGrip()
+        {
+            if (mode == Mode.Climbing || mode == Mode.Hanging)
+            {
+                LetGo();
                 mustReleaseGrab = true;
             }
         }
@@ -305,6 +340,7 @@ namespace Raidou.Player
 
             found.Normal = normal;
             found.Height = height;
+            found.Surface = face.collider;
             found.HangPoint = edge + normal * (radius + WallGap) + Vector3.down * hangHeight;
             found.StandPoint = edge - normal * (radius + 0.2f) + Vector3.up * PullUpClearance;
 

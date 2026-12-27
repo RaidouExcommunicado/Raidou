@@ -47,7 +47,6 @@ namespace Raidou.UI
         private Inventory inventory;
         private PlayerInput playerInput;
         private PlayerController player;
-        private PlayerClimbing climbing;
         private PlayerHands hands;
 
         private InventoryItem selected;
@@ -82,7 +81,6 @@ namespace Raidou.UI
             inventory = playerObject.GetComponent<Inventory>();
             playerInput = playerObject.GetComponent<PlayerInput>();
             player = playerObject.GetComponent<PlayerController>();
-            climbing = playerObject.GetComponent<PlayerClimbing>();
             hands = playerObject.GetComponent<PlayerHands>();
         }
 
@@ -144,7 +142,7 @@ namespace Raidou.UI
                 return false;
             }
 
-            if (climbing.IsActive || hands.IsHolding)
+            if (player.IsHanging || player.IsDown || hands.IsHolding)
             {
                 notice.Show("Both hands are busy");
                 return false;

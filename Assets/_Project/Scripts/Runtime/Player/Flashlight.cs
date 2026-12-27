@@ -1,31 +1,31 @@
 using Raidou.Core;
-using Raidou.Enemies;
 using Raidou.Items;
 using UnityEngine;
 
 namespace Raidou.Player
 {
     /// <summary>
-    /// A handheld light the player takes out of the bag and aims, either toward the mouse or with the arrow keys or right stick.
-    /// It is put away while both hands are busy, and comes back on afterwards. Its battery runs down while it shines.
+    /// A handheld light the player takes out of the bag. It shines on whatever the player aims at, see <see cref="PlayerAim"/>.
+    /// It is put away while both hands are busy, and comes back on afterwards. Its battery runs down while it shines,
+    /// and now and then it cuts out, see <see cref="FlashlightFault"/>.
     /// </summary>
-    [RequireComponent(typeof(Inventory))]
+    [RequireComponent(typeof(Inventory), typeof(PlayerAim), typeof(FlashlightFault))]
     public class Flashlight : MonoBehaviour, IItemUser
     {
         private const float FullCharge = 0.99f;
         private const float FlickerSpeed = 5f;
+        private const float MinTargetDistance = 1.5f;
+        private const float MaxTilt = 75f;
         private static readonly int StrengthId = Shader.PropertyToID("_Strength");
-
-        private const float HoldHeight = 3f;
-        private const float MinPointerDistance = 1.5f;
+        private static readonly int GlowId = Shader.PropertyToID("_EmissionColor");
 
         [Tooltip("The flashlight model. Its forward axis is the direction of the beam.")]
         [SerializeField] private GameObject model;
         [SerializeField] private Light beam;
         [Tooltip("The bone that holds the flashlight.")]
         [SerializeField] private Transform hand;
-        [Tooltip("How far the beam tilts up, in degrees.")]
-        [SerializeField] private float upwardTilt = 0f;
+        [Tooltip("How quickly the light swings toward what the player aims at.")]
+        [SerializeField] private float aimSpeed = 16f;
         [Tooltip("Layers that stop the light from reaching something.")]
         [SerializeField] private LayerMask blockingMask = (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9);
         [Tooltip("Share of the light's range that is bright enough for enemies to notice.")]
@@ -45,38 +45,41 @@ namespace Raidou.Player
         [SerializeField] private float faintest = 0.35f;
         [Tooltip("The visible cone of light, which fades together with the light.")]
         [SerializeField] private Renderer visibleBeam;
+        [Tooltip("The glass at the front, which glows while the light is on.")]
+        [SerializeField] private Renderer lens;
         [SerializeField] private AudioClip switchSound;
         [SerializeField] private AudioClip deadSound;
 
-        private readonly RaycastHit[] pointedAt = new RaycastHit[32];
-
         private PlayerInput input;
-        private PlayerClimbing climbing;
+        private PlayerAim aim;
+        private PlayerController player;
         private PlayerHands hands;
         private Inventory inventory;
+        private FlashlightFault fault;
         private MaterialPropertyBlock beamLook;
-        private Camera view;
-        private Vector3 pointerDirection;
+        private MaterialPropertyBlock lensLook;
+        private Vector2 heading;
         private float fullIntensity;
         private bool isSwitchedOn;
 
-        public bool IsShining => isSwitchedOn && !climbing.IsActive && !hands.IsHolding;
-        /// <summary>True while the player points the light somewhere instead of just carrying it.</summary>
-        public bool IsAiming => IsShining && (input.IsLooking || (IsFollowingMouse && !input.RunHeld && !input.GrabHeld));
-        /// <summary>True while the mouse points the light. Running and grabbing turn the player back to where they are going.</summary>
-        public bool IsFollowingMouse => IsShining && input.IsPointing;
-        public Vector3 AimDirection => input.IsLooking ? new Vector3(input.Look.x, 0f, input.Look.y).normalized : pointerDirection;
+        /// <summary>True while the player holds it switched on, even if it has just cut out.</summary>
+        public bool IsInHand => isSwitchedOn && !player.IsHanging && !hands.IsHolding;
+        public bool IsShining => IsInHand && !fault.IsDark;
+        /// <summary>Where the light points, whichever way the body faces.</summary>
+        public Vector3 Direction => Quaternion.Euler(-heading.y, heading.x, 0f) * Vector3.forward;
 
         private void Awake()
         {
             input = GetComponent<PlayerInput>();
-            climbing = GetComponent<PlayerClimbing>();
+            aim = GetComponent<PlayerAim>();
+            player = GetComponent<PlayerController>();
             hands = GetComponent<PlayerHands>();
             inventory = GetComponent<Inventory>();
+            fault = GetComponent<FlashlightFault>();
             beamLook = new MaterialPropertyBlock();
+            lensLook = new MaterialPropertyBlock();
             fullIntensity = beam.intensity;
-            view = Camera.main;
-            pointerDirection = transform.forward;
+            heading = HeadingOf(transform.forward);
             model.SetActive(false);
         }
 
@@ -87,23 +90,25 @@ namespace Raidou.Player
                 PutAway();
             }
 
+            fault.Tick(IsShining);
             if (IsShining)
             {
                 DrainBattery();
             }
 
-            if (input.IsPointing)
-            {
-                AimAtPointer();
-            }
+            Aim();
         }
 
         private void LateUpdate()
         {
             // The hand is only in its final place after the animator has run.
-            model.SetActive(IsShining);
-            Quaternion direction = transform.rotation * Quaternion.Euler(-upwardTilt, 0f, 0f);
-            model.transform.SetPositionAndRotation(hand.position, direction);
+            model.SetActive(IsInHand);
+            model.transform.SetPositionAndRotation(hand.position, Quaternion.LookRotation(Direction));
+            beam.enabled = visibleBeam.enabled = IsShining;
+            if (!IsShining)
+            {
+                ShowGlow(0f);
+            }
         }
 
         /// <summary>Checks whether the beam falls on any part of an object of this size.</summary>
@@ -208,50 +213,40 @@ namespace Raidou.Player
         {
             float weakness = 1f - Mathf.Clamp01(charge / lowCharge);
             float waver = Mathf.PerlinNoise(Time.time * FlickerSpeed, 0f) * 0.4f * weakness;
-            float brightness = Mathf.Lerp(1f, faintest, weakness) * (1f - waver);
+            float brightness = Mathf.Lerp(1f, faintest, weakness) * (1f - waver) * fault.Brightness;
 
             beam.intensity = fullIntensity * brightness;
             beamLook.SetFloat(StrengthId, visibleBeam.sharedMaterial.GetFloat(StrengthId) * brightness);
             visibleBeam.SetPropertyBlock(beamLook);
+            ShowGlow(brightness);
         }
 
-        private void AimAtPointer()
+        private void ShowGlow(float brightness)
         {
-            Ray ray = view.ScreenPointToRay(input.PointerPosition);
-            Vector3 aim = TryFindEnemy(ray, out Vector3 enemy) ? enemy - transform.position : FromPlayerToPointer(ray);
-            aim.y = 0f;
+            lensLook.SetColor(GlowId, lens.sharedMaterial.GetColor(GlowId) * brightness);
+            lens.SetPropertyBlock(lensLook);
+        }
 
-            // On top of the player there is no telling which way, so keep the last direction.
-            if (aim.magnitude > MinPointerDistance)
+        /// <summary>Swings the light toward the target. Without one it points where the body faces.</summary>
+        private void Aim()
+        {
+            Vector3 toTarget = aim.IsAiming ? aim.LightTarget - model.transform.position : transform.forward * MinTargetDistance;
+            if (toTarget.magnitude < MinTargetDistance)
             {
-                pointerDirection = aim.normalized;
-            }
-        }
-
-        /// <summary>Right of the player on the screen is right, and above the player is away from the camera, like the arrow keys.</summary>
-        private Vector3 FromPlayerToPointer(Ray ray)
-        {
-            Vector3 light = transform.position + Vector3.up * HoldHeight;
-            Plane screenThroughPlayer = new Plane(view.transform.forward, light);
-            screenThroughPlayer.Raycast(ray, out float distance);
-            Vector3 offset = view.transform.InverseTransformVector(ray.GetPoint(distance) - light);
-            return new Vector3(offset.x, 0f, offset.y);
-        }
-
-        private bool TryFindEnemy(Ray ray, out Vector3 position)
-        {
-            int count = Physics.RaycastNonAlloc(ray, pointedAt, view.farClipPlane, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < count; i++)
-            {
-                if (pointedAt[i].collider.TryGetComponent(out EnemyAI enemy))
-                {
-                    position = enemy.transform.position;
-                    return true;
-                }
+                return; // So close there is no telling which way, so keep the last direction.
             }
 
-            position = default;
-            return false;
+            Vector2 wanted = HeadingOf(toTarget);
+            float ease = 1f - Mathf.Exp(-aimSpeed * Time.deltaTime);
+            heading.x = Mathf.LerpAngle(heading.x, wanted.x, ease);
+            heading.y = Mathf.Lerp(heading.y, Mathf.Clamp(wanted.y, -MaxTilt, MaxTilt), ease);
+        }
+
+        /// <summary>How far around and how far up a direction is, in degrees.</summary>
+        private static Vector2 HeadingOf(Vector3 direction)
+        {
+            float level = new Vector2(direction.x, direction.z).magnitude;
+            return new Vector2(Mathf.Atan2(direction.x, direction.z), Mathf.Atan2(direction.y, level)) * Mathf.Rad2Deg;
         }
 
         private bool Reaches(Vector3 point)

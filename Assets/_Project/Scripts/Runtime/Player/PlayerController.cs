@@ -1,19 +1,24 @@
+using Raidou.Interaction;
 using UnityEngine;
 
 namespace Raidou.Player
 {
     /// <summary>
     /// Moves the player: walking, running, sneaking, sliding and jumping.
-    /// Hands over to <see cref="PlayerClimbing"/> while the player is on a wall or ledge.
+    /// Hands over to <see cref="PlayerClimbing"/> on a wall or ledge, to <see cref="PlayerSwinging"/> on a rope,
+    /// to <see cref="PlayerSnare"/> while something holds the player, to <see cref="PlayerTeamwork"/> while the companion helps
+    /// and to <see cref="PlayerFalling"/> after a hard fall.
     /// </summary>
     [RequireComponent(typeof(CharacterController), typeof(PlayerInput))]
-    [RequireComponent(typeof(PlayerClimbing), typeof(PlayerHands), typeof(Flashlight))]
+    [RequireComponent(typeof(PlayerClimbing), typeof(PlayerHands), typeof(PlayerSnare))]
+    [RequireComponent(typeof(PlayerSwinging), typeof(PlayerFalling), typeof(PlayerTeamwork))]
     public class PlayerController : MonoBehaviour
     {
         private const float GroundStickSpeed = 6f;
         private const float GroundProbeDistance = 0.35f;
         private const float SafeGroundProbe = 2f;
         private const float MinMoveInput = 0.1f;
+        private const float SharpTurn = 120f;
 
         [Header("Movement")]
         [SerializeField] private float moveSpeed = 10f;
@@ -52,7 +57,11 @@ namespace Raidou.Player
         private PlayerInput input;
         private PlayerClimbing climbing;
         private PlayerHands hands;
-        private Flashlight flashlight;
+        private PlayerSnare snare;
+        private PlayerSwinging swinging;
+        private PlayerFalling falling;
+        private PlayerTeamwork teamwork;
+        private Platform platform;
 
         private Vector3 planarVelocity;
         private Vector3 lastSafePosition;
@@ -62,15 +71,25 @@ namespace Raidou.Player
         private float coyoteTimeLeft;
         private float jumpBufferLeft;
         private float slideTimeLeft;
+        private Vector3 drift;
         private bool isLow;
+        private bool isGroundSafe;
         private bool wasSneakHeld;
 
         public bool IsGrounded { get; private set; }
+        /// <summary>What the player stands on, or null in the air.</summary>
+        public Collider Ground { get; private set; }
         public bool IsSliding => slideTimeLeft > 0f;
         /// <summary>True while sneaking, which keeps the player hidden from nearby enemies.</summary>
         public bool IsCrouching => isLow && !IsSliding;
         public Vector3 Velocity => planarVelocity + Vector3.up * verticalSpeed;
         public float Speed => planarVelocity.magnitude;
+        /// <summary>True while the player hangs on to something that will not move with them.</summary>
+        public bool IsHoldingOn => IsHanging || hands.IsDragging || snare.IsCaught || teamwork.IsBusy;
+        /// <summary>True while the hands carry the player's own weight, on a wall, a ledge or a rope.</summary>
+        public bool IsHanging => climbing.IsActive || swinging.IsActive;
+        /// <summary>True while a hard fall keeps the player on the floor.</summary>
+        public bool IsDown => falling.IsDown;
 
         private void Awake()
         {
@@ -78,7 +97,10 @@ namespace Raidou.Player
             input = GetComponent<PlayerInput>();
             climbing = GetComponent<PlayerClimbing>();
             hands = GetComponent<PlayerHands>();
-            flashlight = GetComponent<Flashlight>();
+            snare = GetComponent<PlayerSnare>();
+            swinging = GetComponent<PlayerSwinging>();
+            falling = GetComponent<PlayerFalling>();
+            teamwork = GetComponent<PlayerTeamwork>();
 
             standingHeight = controller.height;
             bodyBase = controller.center.y - controller.height * 0.5f;
@@ -92,14 +114,26 @@ namespace Raidou.Player
                 return;
             }
 
+            Vector3 pull = drift;
+            drift = Vector3.zero;
+
+            RidePlatform();
             CheckGround();
-            bool jumpUsedToThrow = hands.Tick();
-            if (input.GrabPressed && flashlight.IsFollowingMouse)
+            if (falling.Tick())
             {
-                FaceMoveDirection(); // The mouse may have turned the player away from the ledge they are heading for.
+                LieStill();
+                return;
             }
 
-            if (climbing.Tick())
+            bool jumpUsedToThrow = hands.Tick();
+            if (snare.Tick())
+            {
+                SetLow(isLow && !CanStand());
+                StopMoving();
+                return;
+            }
+
+            if (teamwork.Tick() || swinging.Tick() || climbing.Tick())
             {
                 StopMoving();
                 return;
@@ -111,6 +145,7 @@ namespace Raidou.Player
             Turn();
             UpdateVerticalSpeed();
             Move();
+            GiveWay(pull);
             RespawnAfterFall();
         }
 
@@ -128,9 +163,31 @@ namespace Raidou.Player
             IsGrounded = false;
         }
 
+        /// <summary>Stops at once.</summary>
+        public void Halt()
+        {
+            planarVelocity = Vector3.zero;
+            verticalSpeed = 0f;
+        }
+
+        /// <summary>Drags the player along for one frame, for example with a strong draught. Someone who is holding on stays put.</summary>
+        public void Drift(Vector3 velocity)
+        {
+            drift += velocity;
+        }
+
+        /// <summary>Tears the player off whatever they are holding on to. They have to grab again.</summary>
+        public void LoseGrip()
+        {
+            climbing.LoseGrip();
+            swinging.LoseGrip();
+            hands.LoseGrip();
+        }
+
         /// <summary>Moves the player somewhere else, standing still.</summary>
         public void Teleport(Vector3 position)
         {
+            teamwork.Stop();
             controller.enabled = false;
             transform.position = position;
             controller.enabled = true;
@@ -139,25 +196,45 @@ namespace Raidou.Player
             verticalSpeed = 0f;
         }
 
-        private void FaceMoveDirection()
+        /// <summary>Puts the player back where they last stood safely.</summary>
+        public void ReturnToSafety()
         {
-            Vector3 wish = new Vector3(input.Move.x, 0f, input.Move.y);
-            if (wish.magnitude > MinMoveInput)
+            Teleport(lastSafePosition);
+        }
+
+        private void RidePlatform()
+        {
+            if (platform != null && IsGrounded && !IsHoldingOn)
             {
-                Face(wish);
+                controller.Move(platform.Step);
             }
         }
 
         private void CheckGround()
         {
             Vector3 origin = transform.position + Vector3.up * (bodyBase + controller.radius);
+            RaycastHit hit = default;
             IsGrounded = verticalSpeed <= 0f && controller.enabled && Physics.SphereCast(
-                origin, controller.radius * 0.95f, Vector3.down, out _, GroundProbeDistance, groundMask, QueryTriggerInteraction.Ignore);
+                origin, controller.radius * 0.95f, Vector3.down, out hit, GroundProbeDistance, groundMask, QueryTriggerInteraction.Ignore);
 
-            if (IsGrounded && IsFullySupported())
+            StandOn(IsGrounded ? hit.collider : null);
+            if (IsGrounded && isGroundSafe && falling.IsSteady && IsFullySupported())
             {
                 lastSafePosition = transform.position;
             }
+        }
+
+        private void StandOn(Collider ground)
+        {
+            if (ground == Ground)
+            {
+                return;
+            }
+
+            // Nobody should wake up on something that moves away or gives way.
+            Ground = ground;
+            platform = ground != null ? ground.GetComponentInParent<Platform>() : null;
+            isGroundSafe = ground != null && platform == null && ground.GetComponentInParent<LooseBoard>() == null;
         }
 
         private bool IsFullySupported()
@@ -208,8 +285,7 @@ namespace Raidou.Player
             }
 
             Vector3 wish = new Vector3(input.Move.x, 0f, input.Move.y);
-            bool canRun = input.RunHeld && !flashlight.IsAiming;
-            float speedLimit = isLow ? sneakSpeed : canRun ? sprintSpeed : moveSpeed;
+            float speedLimit = isLow ? sneakSpeed : input.RunHeld ? sprintSpeed : moveSpeed;
 
             if (hands.IsDragging)
             {
@@ -226,17 +302,31 @@ namespace Raidou.Player
             planarVelocity = Vector3.MoveTowards(planarVelocity, wish * speedLimit, rate * Time.deltaTime);
         }
 
+        /// <summary>The body faces where the player walks. Only the head and the flashlight follow the mouse.</summary>
         private void Turn()
         {
-            // Aiming the flashlight turns the body, so the player can back away while keeping the light on something.
-            Vector3 wish = flashlight.IsAiming ? flashlight.AimDirection : new Vector3(input.Move.x, 0f, input.Move.y);
+            Vector3 wish = new Vector3(input.Move.x, 0f, input.Move.y);
             if (wish.magnitude < MinMoveInput || IsSliding || hands.IsDragging)
             {
                 return;
             }
 
-            Quaternion target = Quaternion.LookRotation(wish);
-            transform.rotation = Quaternion.Slerp(transform.rotation, target, rotationSpeed * Time.deltaTime);
+            float turn = AngleTo(wish);
+            float away = AngleTo(Vector3.forward);
+            bool turnsItsBack = away * turn > 0f && Mathf.Abs(away) < Mathf.Abs(turn);
+            if (Mathf.Abs(turn) > SharpTurn && turnsItsBack)
+            {
+                // Turn around past the camera instead, so the eyes can stay on the mouse the whole way.
+                turn -= 360f * Mathf.Sign(turn);
+            }
+
+            float step = turn * Mathf.Min(1f, rotationSpeed * Time.deltaTime);
+            transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y + step, 0f);
+        }
+
+        private float AngleTo(Vector3 direction)
+        {
+            return Vector3.SignedAngle(transform.forward, direction, Vector3.up);
         }
 
         private void UpdateVerticalSpeed()
@@ -283,15 +373,34 @@ namespace Raidou.Player
             planarVelocity = Vector3.ClampMagnitude(actual, planarVelocity.magnitude);
         }
 
+        private void GiveWay(Vector3 pull)
+        {
+            if (pull != Vector3.zero && !hands.IsDragging)
+            {
+                controller.Move(pull * Time.deltaTime);
+            }
+        }
+
         private void StopMoving()
         {
             planarVelocity = Vector3.zero;
             jumpBufferLeft = 0f;
             coyoteTimeLeft = 0f;
             slideTimeLeft = 0f;
-            if (climbing.IsActive)
+            if (IsHanging || teamwork.IsBusy)
             {
                 verticalSpeed = 0f;
+            }
+        }
+
+        private void LieStill()
+        {
+            StopMoving();
+            hands.LoseGrip();
+            if (!falling.IsBlackedOut)
+            {
+                UpdateVerticalSpeed();
+                Move();
             }
         }
 
@@ -302,7 +411,7 @@ namespace Raidou.Player
                 return;
             }
 
-            Teleport(lastSafePosition);
+            falling.BlackOut();
         }
 
         private void SetLow(bool low)

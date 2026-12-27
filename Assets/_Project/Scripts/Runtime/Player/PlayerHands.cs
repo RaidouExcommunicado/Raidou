@@ -6,14 +6,13 @@ namespace Raidou.Player
 {
     /// <summary>
     /// Holding grab uses whatever is in front of the player: pulls a lever, picks up a small object or takes hold of a heavy one.
-    /// Letting go releases it, and jump throws a carried object.
+    /// With nothing else in reach it takes the companion's hand. Letting go releases it, and jump throws a carried object.
     /// </summary>
     public class PlayerHands : MonoBehaviour
     {
         private const float LowestReach = 1f;
         private const float MaxDragAngle = 60f;
         private const float WaistHeight = 1.5f;
-        private const int ReachDirections = 8;
 
         [Header("Reach")]
         [SerializeField] private float reachForward = 1.2f;
@@ -33,9 +32,9 @@ namespace Raidou.Player
 
         private CharacterController controller;
         private PlayerController player;
-        private PlayerClimbing climbing;
         private PlayerInput input;
-        private Flashlight flashlight;
+        private PlayerSnare snare;
+        private PlayerTeamwork teamwork;
         private Carryable carried;
         private Draggable dragged;
 
@@ -46,15 +45,17 @@ namespace Raidou.Player
         public bool IsDragging => dragged != null;
         public bool IsHolding => IsCarrying || IsDragging;
         public Draggable Dragged => dragged;
-        public float DragSpeed => dragSpeed;
+        public float DragSpeed => dragSpeed * Help;
+        /// <summary>How much faster heavy things move because somebody helps. 1 is alone.</summary>
+        public float Help { get; set; } = 1f;
 
         private void Awake()
         {
             controller = GetComponent<CharacterController>();
             player = GetComponent<PlayerController>();
-            climbing = GetComponent<PlayerClimbing>();
             input = GetComponent<PlayerInput>();
-            flashlight = GetComponent<Flashlight>();
+            snare = GetComponent<PlayerSnare>();
+            teamwork = GetComponent<PlayerTeamwork>();
         }
 
         /// <summary>Runs the hands for this frame. Returns true if they used up the jump press.</summary>
@@ -67,18 +68,14 @@ namespace Raidou.Player
 
             if (IsDragging)
             {
-                if (!input.GrabHeld || !player.IsGrounded)
+                if (!input.GrabHeld || !player.IsGrounded || snare.IsCaught)
                 {
                     dragged = null;
                 }
             }
-            else if (input.GrabPressed && !climbing.IsActive)
+            else if (input.GrabPressed && !player.IsHanging && !teamwork.IsBusy)
             {
-                bool isTurnedAway = flashlight.IsFollowingMouse;
-                if (!Reach(transform.forward) && isTurnedAway && player.IsGrounded)
-                {
-                    ReachAround();
-                }
+                Reach();
             }
 
             return false;
@@ -100,6 +97,12 @@ namespace Raidou.Player
             }
 
             return dragged.TryMove(step, controller) ? step : Vector3.zero;
+        }
+
+        /// <summary>Lets go of a heavy object that the player was holding on to.</summary>
+        public void LoseGrip()
+        {
+            dragged = null;
         }
 
         private bool UpdateCarrying()
@@ -133,30 +136,10 @@ namespace Raidou.Player
             carried = null;
         }
 
-        /// <summary>The mouse can turn the player away from the thing they stand next to, so feel around on every side.</summary>
-        private void ReachAround()
+        /// <summary>Uses the nearest thing in front of the player.</summary>
+        private void Reach()
         {
-            Vector3 facing = transform.forward;
-            for (int turn = 1; turn < ReachDirections; turn++)
-            {
-                // Try the nearest directions first: a step left, a step right, two steps left and so on.
-                float side = turn % 2 == 0 ? 1f : -1f;
-                float angle = side * ((turn + 1) / 2) * 360f / ReachDirections;
-                Vector3 direction = Quaternion.Euler(0f, angle, 0f) * facing;
-                player.Face(direction);
-                if (Reach(direction))
-                {
-                    return;
-                }
-            }
-
-            player.Face(facing);
-        }
-
-        /// <summary>Uses the nearest thing in this direction. Returns false if there is nothing.</summary>
-        private bool Reach(Vector3 direction)
-        {
-            Vector3 ahead = transform.position + direction * reachForward;
+            Vector3 ahead = transform.position + transform.forward * reachForward;
             int count = Physics.OverlapCapsuleNonAlloc(
                 ahead + Vector3.up * LowestReach, ahead + Vector3.up * reachUp, reachRadius, nearby, ~0, QueryTriggerInteraction.Collide);
 
@@ -164,22 +147,20 @@ namespace Raidou.Player
             {
                 pullable.Pull();
                 Used?.Invoke();
-                return true;
             }
-
-            if (TryFindNearest(count, out Carryable carryable))
+            else if (TryFindNearest(count, out Carryable carryable))
             {
                 carried = carryable;
                 carried.PickUp(transform, holdOffset);
-                return true;
             }
-
-            if (player.IsGrounded && TryFindNearest(count, out Draggable draggable))
+            else if (player.IsGrounded && TryFindNearest(count, out Draggable draggable))
             {
                 TakeHold(draggable);
             }
-
-            return IsDragging;
+            else
+            {
+                teamwork.OfferHand();
+            }
         }
 
         private void TakeHold(Draggable draggable)

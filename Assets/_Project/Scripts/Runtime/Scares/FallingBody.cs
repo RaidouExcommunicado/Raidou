@@ -1,5 +1,6 @@
 using System.Collections;
 using Raidou.Core;
+using Raidou.Interaction;
 using Raidou.Visuals;
 using UnityEngine;
 
@@ -17,8 +18,12 @@ namespace Raidou.Scares
         [SerializeField] private float swingAngle = 24f;
         [SerializeField] private float swingPeriod = 2.3f;
         [SerializeField] private float swingTime = 7f;
+        [Tooltip("How hard the body starts to swing if the player can hold on to it, in units per second.")]
+        [SerializeField] private float ropeShove = 9f;
         [Tooltip("Takes over once the big swings have died down.")]
         [SerializeField] private Sway sway;
+        [Tooltip("Optional. Lets the player swing from the body once it hangs there. It has to be disabled until then.")]
+        [SerializeField] private SwingRope rope;
 
         private Vector3 hangingPosition;
         private Quaternion restRotation;
@@ -48,6 +53,12 @@ namespace Raidou.Scares
 
             transform.position = hangingPosition;
             Strike();
+            if (rope != null)
+            {
+                rope.enabled = true;
+                rope.Shove(rope.Axis * ropeShove);
+                yield break;
+            }
 
             for (float time = 0f; time < swingTime; time += Time.deltaTime)
             {

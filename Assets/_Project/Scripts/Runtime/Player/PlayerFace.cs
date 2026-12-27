@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace Raidou.Player
 {
-    /// <summary>Blinks, and widens the eyes in fear when an enemy is near.</summary>
+    /// <summary>Blinks, and widens the eyes in fear when an enemy is near or something holds the player.</summary>
+    [RequireComponent(typeof(PlayerSnare))]
     public class PlayerFace : MonoBehaviour
     {
         private const float FullWeight = 100f;
@@ -17,6 +18,7 @@ namespace Raidou.Player
         [SerializeField] private Vector2 blinkPause = new Vector2(1.5f, 5f);
 
         private EnemyAI[] enemies;
+        private PlayerSnare snare;
         private int blinkShape;
         private int fearShape;
         private float nextBlink;
@@ -27,6 +29,7 @@ namespace Raidou.Player
 
         private void Awake()
         {
+            snare = GetComponent<PlayerSnare>();
             blinkShape = face.sharedMesh.GetBlendShapeIndex("Blink");
             fearShape = face.sharedMesh.GetBlendShapeIndex("Fear");
             enemies = FindObjectsByType<EnemyAI>(FindObjectsSortMode.None);
@@ -49,12 +52,12 @@ namespace Raidou.Player
 
         private float MeasureFear()
         {
-            if (JumpscareCamera.IsPlayerCaught)
+            if (JumpscareCamera.IsPlayerCaught || snare.IsCaught)
             {
                 return 1f;
             }
 
-            float highest = Creature.MeasureThreat(transform.position, fearDistance);
+            float highest = Threat.Measure(transform.position, fearDistance);
             foreach (EnemyAI enemy in enemies)
             {
                 if (enemy != null && enemy.isActiveAndEnabled)
